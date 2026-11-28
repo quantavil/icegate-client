@@ -1628,6 +1628,7 @@ def test_token_reports_presence_as_json_and_exit_code(tmp_path, monkeypatch):
     assert mod.token(lines.append, tmp_path / "no-such-sysfs") == 1
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="rsign is Linux/WSL only; the fake is a shell script")
 def test_token_on_the_rsign_host_counts_as_present(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
