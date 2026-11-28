@@ -87,7 +87,15 @@ for path in sorted(folder.iterdir()):
 if files:
     print(f'Signing {len(files)} file(s)...', flush=True)
     with tempfile.TemporaryDirectory(prefix='.sign-all-', dir=folder) as temp_dir:
-        result = subprocess.run([sys.executable, '-m', 'icegate_sign.cli', 'sign', '--pin-stdin', '--output-dir', temp_dir, '--', *(str(p) for p in files)], input='12345678\n', text=True)
+        # On a machine set up with `rsign setup client`, rsign signs here if the token is plugged in,
+        # otherwise on the host that has it. Elsewhere this is plain local signing.
+        signer, env = [sys.executable, '-m', 'icegate_sign.cli', 'sign'], dict(os.environ)
+        rsign = Path('~/.local/bin/rsign').expanduser()
+        config = Path(env.get('XDG_CONFIG_HOME') or '~/.config').expanduser() / 'rsign' / 'host'
+        if os.name != 'nt' and rsign.is_file() and config.is_file():
+            signer = [str(rsign)]
+            env['RSIGN_SIGNER'] = str(Path(sys.executable).with_name('icegate-sign'))  # local signing stays in this environment
+        result = subprocess.run([*signer, '--pin-stdin', '-o', temp_dir, '--', *(str(p) for p in files)], input='12345678\n', text=True, env=env)
         for path in files:
             staged = output_path(path, Path(temp_dir))
             if staged.is_file() and not staged.is_symlink():

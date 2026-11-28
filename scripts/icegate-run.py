@@ -10,7 +10,7 @@
   scripts/icegate-run.py --refile RUN_DIR --yes          # file a "not filed" run again, once
   scripts/icegate-run.py FOLDER --yes --wait 0 --json     # upload; stdout is ONE JSON line (see README)
   scripts/icegate-run.py --drafts DIR [DIR ...]          # list the reply tables of job folders / runs (read only)
-  scripts/icegate-run.py --token                         # is the DSC token plugged in? (JSON line, exit 0 / 1)
+  scripts/icegate-run.py --token                         # is the DSC token plugged in, here or on the rsign host? (JSON line, exit 0 / 1)
 
 Boundaries. The private signer (scripts/sign-all.py) is run as a separate program and alone
 handles the PIN and token; this script never sees them. The icegate client owns the portal and
@@ -1159,9 +1159,22 @@ def token_present(devices: Path | None = None, usb_id: str | None = None) -> boo
     return False
 
 
+def remote_token_present() -> bool:
+    """On a machine set up with `rsign setup client` the signer can use another machine's token: ask rsign."""
+    rsign = Path("~/.local/bin/rsign").expanduser()
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or "~/.config").expanduser() / "rsign" / "host"
+    if os.name == "nt" or not (rsign.is_file() and config.is_file()):
+        return False
+    try:  # no pipes: a leftover ssh must not keep us waiting past the timeout
+        return subprocess.run([str(rsign), "--token"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, check=False, timeout=30).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def token(emit: Callable[[str], None], devices: Path | None = None) -> int:
-    """`--token`: one JSON line, exit 0 when the token is plugged in, 1 when not."""
-    present = token_present(devices)
+    """`--token`: one JSON line, exit 0 when the signer can reach the token (here or on the rsign host), 1 when not."""
+    present = token_present(devices) or remote_token_present()
     emit(json.dumps({"token": "HYP2003", "usb": TOKEN_USB, "present": present}))
     return 0 if present else 1
 
@@ -1773,7 +1786,7 @@ def main(argv: list[str] | None = None) -> int:
                               help="read only, offline: the errors or numbers in an .ack/.nak result file ICEGATE mailed; "
                                    "one JSON line {type, doc, jobs: [{location, job, job_date, number, date, errors}]}")
     history_mode.add_argument("--token", action="store_true",
-                              help="read only: is the DSC token plugged in? One JSON line, exit 0 when present, 1 when not")
+                              help="read only: is the DSC token plugged in, here or on the rsign host? One JSON line, exit 0 when present, 1 when not")
     history_mode.add_argument("--refile", metavar="RUN_DIR",
                               help="upload the archived signed SB/BE of this run again, once, only when ICEGATE's newest "
                                    "notice says it was not filed (needs --yes; --dry-run to preview)")

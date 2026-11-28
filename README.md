@@ -274,7 +274,7 @@ Replace `FILE_PATH` with the path to your folder containing the files. The folde
    icerun --lookup RUN_DIR [RUN_DIR ...]                 # as above: one JSON line per SB/BE job
    icerun --drafts DIR [DIR ...]                         # read only: the reply tables, one JSON line each
    ```
-   - `--token`: `{"token": "HYP2003", "usb": "2ccf:080a", "present": true|false}`. Read only (sysfs).
+   - `--token`: `{"token": "HYP2003", "usb": "2ccf:080a", "present": true|false}`. Read only (sysfs; on an `rsign` client with no local token, it asks the host).
      `ICEGATE_TOKEN_USB=vendor:product` overrides the id.
    - `--json` on an upload: narration goes to stderr, stdout holds exactly one final line
      `{"ok": true, "runs": [{"dir": "/abs/Done/<ts>", "kind": "filing"|"esanchit", "files": ["name_Signed.ext", ...],
@@ -297,7 +297,8 @@ system-neutral. The signer is separate: on Linux `icegate-sign` finds the vendor
 vendor installs `eps2003csp11v2.dll` in `System32`, and `sign-all.py` passes it to
 `icegate-sign` as `ICEGATE_PKCS11_MODULE`. Install the signer once per machine:
 `git clone https://github.com/quantavil/icegate-sign` to `~/Documents/icegate-sign`
-(or set `ICEGATE_SIGN_DIR`); it runs in its own uv environment. `--no-sign` lets
+(or set `ICEGATE_SIGN_DIR`); it runs in its own uv environment. To sign with a token plugged into
+another machine, run `remote/rsign setup client` from `icegate-sign`. `--no-sign` lets
 the upload half run anywhere on files signed elsewhere. The script declares its own
 dependencies (`questionary` for the prompts, `rich` for the tables and spinner, `pymupdf` to flatten PDFs) in a header, so `uv` installs it on first run; the client's
 own dependencies are unchanged. It does this, in order:

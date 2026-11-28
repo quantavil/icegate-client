@@ -1618,7 +1618,8 @@ def usb(tmp_path, vendor, product):
     return tmp_path / "usb"
 
 
-def test_token_reports_presence_as_json_and_exit_code(tmp_path):
+def test_token_reports_presence_as_json_and_exit_code(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))  # not this machine's rsign setup
     lines: list[str] = []
     assert mod.token(lines.append, usb(tmp_path, "2ccf", "080a")) == 0
     assert json.loads(lines[-1]) == {"token": "HYP2003", "usb": "2ccf:080a", "present": True}
@@ -1627,7 +1628,26 @@ def test_token_reports_presence_as_json_and_exit_code(tmp_path):
     assert mod.token(lines.append, tmp_path / "no-such-sysfs") == 1
 
 
+def test_token_on_the_rsign_host_counts_as_present(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    rsign = tmp_path / ".local/bin/rsign"
+    rsign.parent.mkdir(parents=True)
+    rsign.write_text('#!/bin/sh\n[ "$1" = --token ] && [ -e "$HOME/there" ]\n')
+    rsign.chmod(0o755)
+    (tmp_path / "there").touch()
+    lines: list[str] = []
+    assert mod.token(lines.append, tmp_path / "no-usb") == 1  # not set up as a client
+    (tmp_path / "config/rsign").mkdir(parents=True)
+    (tmp_path / "config/rsign/host").write_text("u@h\n")
+    assert mod.token(lines.append, tmp_path / "no-usb") == 0
+    assert json.loads(lines[-1])["present"] is True
+    (tmp_path / "there").unlink()
+    assert mod.token(lines.append, tmp_path / "no-usb") == 1
+
+
 def test_main_token(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setattr(mod, "USB_DEVICES", usb(tmp_path, "2ccf", "080a"))
     assert mod.main(["--token"]) == 0
     assert json.loads(capsys.readouterr().out)["present"] is True
