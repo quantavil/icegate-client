@@ -563,6 +563,20 @@ def sb_job(path: Path, kind: str = "SB") -> tuple[str, str] | None:
     return match.group(1), job_date
 
 
+def sb_control(path: Path) -> str | None:
+    """Control number from the file's HREC header (field 9), when present (e.g. 66426 when SB says 664)."""
+    try:
+        first = path.read_bytes()[:512].decode("latin-1").splitlines()[0]
+    except (OSError, IndexError):
+        return None
+    fields = first.split("\x1d")
+    if fields and fields[0] == "HREC" and len(fields) >= 10:
+        control = fields[9].strip()
+        if control.isdigit():
+            return control
+    return None
+
+
 def flatten_pdf(source: Path, target: Path, dpi: int = FLATTEN_DPI, quality: int = 70,
                 origin: str | None = None) -> int:
     """Rasterise every page to a colour (RGB) JPEG. The portal rejects some Excel exports however they
@@ -795,8 +809,14 @@ def _registered(row: dict, kind: str) -> bool:
     return has("docNumber") and (kind == "BE" or has("docDate"))
 
 
+def _job_candidates(job: str, file_date: date | str, control: str | None = None) -> tuple[str, ...]:
+    """Plain job number first, then its HREC control number (if different) and the 2-digit-year suffixed form."""
+    start = file_date if isinstance(file_date, date) else date.fromisoformat(file_date)
+    return tuple(dict.fromkeys(x for x in (job, control, f"{job}{start:%y}") if x))
+
+
 def match_rows(rows: list, kind: str, location: str, job: str, file_date: date | str,
-               today: date | None = None) -> list[dict]:
+               today: date | None = None, control: str | None = None) -> list[dict]:
     """The registered e-copy records of one filing: its location and job number, inside its date window.
 
     The portal's own job date is the day ICEGATE processed the file, not the date written in it (observed:
@@ -813,7 +833,7 @@ def match_rows(rows: list, kind: str, location: str, job: str, file_date: date |
         day = _portal_day(row["jobDate"])
         return day is not None and start <= day <= last
 
-    for candidate in (job, f"{job}{start:%y}"):
+    for candidate in _job_candidates(job, start, control):
         found = [r for r in rows if isinstance(r, dict) and str(r.get("jobNumber")) == candidate
                  and (not location or str(r.get("location") or location).casefold() == location.casefold())
                  and in_window(r) and _registered(r, kind)]
@@ -837,6 +857,7 @@ class Job:
     refiled: bool = False
     baselined: bool = False  # the run's ledger holds that count; only then is a rejection safe to act on
     uploaded: datetime | None = None  # when this file was uploaded (the run's ledger); None for a fresh watch
+    control: str | None = None  # HREC control number when it differs from `number`
 
 
 def _created(event: dict) -> date | None:
@@ -847,8 +868,9 @@ def _created(event: dict) -> date | None:
 
 
 def job_events(events: list[dict], job: Job) -> list[dict]:
-    """Every notice about this filing (same type, job number, file date, location), newest first."""
-    return [e for e in events if e.get("doc") in (None, job.kind) and e.get("job") == job.number
+    """Every notice about this filing (same type, job or control number, file date, location), newest first."""
+    candidates = set(_job_candidates(job.number, job.date, job.control))
+    return [e for e in events if e.get("doc") in (None, job.kind) and e.get("job") in candidates
             and e.get("date") in (None, job.date) and e.get("location") in (None, job.location.upper())]
 
 
@@ -923,11 +945,13 @@ def fetch(run: Runner, jobs: list[Job], *, events: bool = True) -> dict:
 
 
 def received(rows: object, job: Job) -> bool | None:
-    """Did ICEGATE's Job Status list this job as received at or after the upload? None: cannot tell."""
+    """Did ICEGATE's Job Status list this job (or its HREC control / year-suffixed number) at or after the upload?
+    None: cannot tell."""
     if not isinstance(rows, list) or not job.uploaded:
         return None
+    candidates = set(_job_candidates(job.number, job.date, job.control))
     for row in rows:
-        if not isinstance(row, dict) or str(row.get("jobNo")).strip() != job.number:
+        if not isinstance(row, dict) or str(row.get("jobNo")).strip() not in candidates:
             continue
         for fmt in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S"):
             try:
@@ -952,7 +976,8 @@ def judge(jobs: list[Job], data: dict, now: datetime | None = None) -> list[Verd
     job_status = data.get("job_status") if isinstance(data.get("job_status"), dict) else {}
     for job in jobs:
         rows = data["ecopy"].get(job.kind) or []
-        found = match_rows(rows if isinstance(rows, list) else [], job.kind, job.location, job.number, job.date, today)
+        found = match_rows(rows if isinstance(rows, list) else [], job.kind, job.location, job.number, job.date, today,
+                           job.control)
         event = latest_event(events, job)
         if len(found) > 1:
             out.append(Verdict(job, "multiple", found, note=f"{len(found)} {job.kind} records match; check ICEGATE"))
@@ -964,7 +989,8 @@ def judge(jobs: list[Job], data: dict, now: datetime | None = None) -> list[Verd
                                                                  if job.baselined else "")))
         elif event and event.get("problem") == "failed":
             out.append(Verdict(job, "failed", [], event, note="ICEGATE rejected the file with errors; fix it"))
-        elif (received(job_status.get(f"{job.kind}:{job.location.upper()}"), job) is False
+        elif (not event
+              and received(job_status.get(f"{job.kind}:{job.location.upper()}"), job) is False
               and now - job.uploaded >= NOT_RECEIVED_AFTER):
             out.append(Verdict(job, "not_received", [], event,
                                note="ICEGATE never received the file" + (f"; file it again: icerun --refile {job.label} --yes"
@@ -1121,7 +1147,7 @@ def run_jobs(archive: Path, label: str) -> tuple[list[Job], list[dict]]:
         stored = stored if isinstance(stored, int) and not isinstance(stored, bool) else None
         seen = refile.get("seen") if isinstance(refile, dict) and isinstance(refile.get("seen"), int) else stored
         jobs.append(Job(kind, location, job[0], job[1], since, archive, path.name, label, seen, bool(refile),
-                        baselined=stored is not None, uploaded=_uploaded_at(entry)))
+                        baselined=stored is not None, uploaded=_uploaded_at(entry), control=sb_control(path)))
     return jobs, bad
 
 
@@ -1477,7 +1503,8 @@ def run_folder(folder: Path, *, run: Runner, say: Callable[[str], None],
     submitted: list[str] = []
     rejected: list[str] = []
     today = stamp.date()
-    watched = [Job(kind, location, job[0], job[1], today, archive, item.signed.name, str(archive))
+    watched = [Job(kind, location, job[0], job[1], today, archive, item.signed.name, str(archive),
+                   control=sb_control(item.signed))
                for kind, (group, _, location) in numbered.items() if location
                for item in group if (job := sb_job(item.signed, kind))]
     if watched and not dry_run:

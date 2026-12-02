@@ -1277,6 +1277,7 @@ def test_lookup_not_received_when_job_status_has_nothing_since_the_upload(tmp_pa
 @pytest.mark.parametrize("minutes_old, rows", [
     (2, {}),                                                         # too soon to say
     (10, {"BE:INHDD6": [status_row("113", 8)]}),                     # received after the upload
+    (10, {"BE:INHDD6": [status_row("11326", 8)]}),                   # year-suffixed jobNo in Job Status
     (10, {"BE:INHDD6": None}),                                       # Job Status unreadable: stay pending
 ])
 def test_lookup_stays_pending_unless_job_status_proves_it_never_arrived(tmp_path, minutes_old, rows):
@@ -1284,6 +1285,37 @@ def test_lookup_stays_pending_unless_job_status_proves_it_never_arrived(tmp_path
     age_upload(archive, minutes_old)
     _, [row], _ = looked_up([archive], FakeRun(tmp_path, rows=[], job_status=rows))
     assert row["status"] == "pending"
+
+
+def test_lookup_matches_hrec_control_number_in_job_status_and_events(tmp_path):
+    """Real SB files can carry the year-suffixed control number in HREC (66426) and the plain job in <TABLE>SB (664)."""
+    sb = (
+        "HREC\x1dZZ\x1dSENDER\x1dZZ\x1dINSTT6\x1dICES1_5\x1dP\x1d\x1dCACHE01\x1d66426\x1d20261202\x1d1712\n"
+        "<TABLE>SB\nF\x1dINSTT6\x1d664\x1d20261202\x1d\n<END-SB>\n"
+    )
+    folder = tmp_path / "in"
+    folder.mkdir()
+    (folder / "66426.sb").write_text(sb, newline="")
+    (folder / "66426_Signed.sb").write_text(
+        sb + "<START-SIGNATURE>sig</START-SIGNATURE><START-CERTIFICATE>cert</START-CERTIFICATE>", newline=""
+    )
+    assert go(folder, tmp_path, FakeRun(tmp_path), wait=0, ui=None, yes=True) == 0
+    archive = next((folder / "Done").iterdir())
+    age_upload(archive, 10)
+    # Job Status carries the HREC control number 66426 while <TABLE>SB says 664: stays pending, not not_received
+    _, [row], _ = looked_up([archive], FakeRun(tmp_path, rows=[], job_status={"SB:INSTT6": [status_row("66426", 8)]}))
+    assert row["status"] == "pending" and row["job"] == "664"
+    # A submitted notice for 664 also proves ICEGATE received it even if Job Status had no match yet
+    submitted = {"outcome": "submitted", "doc": "SB", "job": "664", "date": "2026-12-02", "location": None,
+                 "created": CREATED, "message": "submitted", "problem": None, "errors": []}
+    _, [row], _ = looked_up([archive], FakeRun(tmp_path, rows=[], before=[submitted], job_status={}))
+    assert row["status"] == "pending"
+    # A real validation failure against control no. 66426 is also matched
+    field_err = {"outcome": "failed", "doc": "SB", "job": "66426", "date": "2026-12-02", "location": "INSTT6",
+                 "created": CREATED, "detail": "field validation failed", "problem": "failed",
+                 "message": "Field validation failed", "errors": ["bad field"]}
+    _, [row], _ = looked_up([archive], FakeRun(tmp_path, rows=[], before=[field_err]))
+    assert row["status"] == "failed" and row["errors"] == ["bad field"]
 
 
 def test_lookup_ignores_header_validation_notices_of_a_duplicate_upload(tmp_path):
