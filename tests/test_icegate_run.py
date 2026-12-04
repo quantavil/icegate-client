@@ -321,6 +321,7 @@ def test_pdfs_only_never_ask_for_a_location(tmp_path):
     ("inv pl kps", ["331000"], True),
     ("PL 5", ["271000"], True),
     ("INV & PACK CUSTOM KB078", ["331000"], True),                  # the file that was just uploaded
+    ("COO FTA UK", ["861019"], True),
     ("PARAMOUNT 114", [], False),                                    # client name: no evidence
     ("KPS AGRO FOOD", [], False),
 ])
@@ -356,6 +357,20 @@ def test_doc_type_map_override(tmp_path):
     assert go(folder, tmp_path, run, signer=fake_signer(tmp_path), said=said.append,
               doc_type_map=["CustomDoc.pdf=022CO1"], yes=True) == 0
     assert any("--doc-type-map=CustomDoc_Signed.pdf=022CO1" in part for call in run.calls for part in call)
+
+
+def test_plausible_future_code_override_and_draft_work_without_catalog_update(tmp_path):
+    folder = make(tmp_path, "CustomDoc.pdf", signed=False)
+    run = FakeRun(tmp_path)
+    assert go(folder, tmp_path, run, signer=fake_signer(tmp_path), doc_type="861099", yes=True) == 0
+    assert any("--doc-type-map=CustomDoc_Signed.pdf=861099" in part for call in run.calls for part in call)
+    out = mod.esanchit_html({**RECEIPT, "files": [{"name": "A&B<x>.pdf", "code": "861099"}]}, NAMES)
+    assert "861099" in out
+    items = [mod.Item(tmp_path / f"PARAMOUNT_{n}_Signed.pdf") for n in (1, 2)]
+    ui = FakeUI("861099")
+    mod.assign_codes(items, ui, mod.catalog())
+    assert [i.code for i in items] == ["861099", "861099"]
+    assert ui.defaults == ["331000", "331000"]
 
 
 def test_unsigned_originals_are_signed_first_then_uploaded(tmp_path):

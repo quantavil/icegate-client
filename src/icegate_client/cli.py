@@ -23,7 +23,7 @@ from .myiec import MyIecClient
 from .notifications import NotificationClient, filing_events, filter_by_days
 from .response import parse_response
 from .esanchit.client import EsanchitClient
-from .esanchit.doc_types import DocumentCatalog
+from .esanchit.doc_types import DocumentCatalog, is_valid_code_format
 from .esanchit.page import StagedRow, split_option
 from .esanchit.pdf import (
     DEFAULT_MAX_FILE_BYTES,
@@ -263,7 +263,7 @@ def cmd_handoff(ctx: Context, _args: argparse.Namespace | None = None) -> int:
 def _doc_type_mapping(args: argparse.Namespace, files: list[Path], catalog: DocumentCatalog) -> dict[str, str]:
     mapping: dict[str, str] = {}
     if args.doc_type:
-        mapping.update({path.name: args.doc_type for path in files})
+        mapping.update({path.name: args.doc_type.strip().upper() for path in files})
     for pair in args.doc_type_map or []:
         if "=" not in pair:
             raise ConfigError(f"--doc-type-map expects FILE=CODE, got {pair!r}")
@@ -271,10 +271,16 @@ def _doc_type_mapping(args: argparse.Namespace, files: list[Path], catalog: Docu
         name = name.strip()
         if name not in {path.name for path in files}:
             raise ConfigError(f"--doc-type-map file not found in input: {name}")
-        mapping[name] = code.strip()
+        mapping[name] = code.strip().upper()
     for name, code in mapping.items():
         if catalog.get(code) is None:
-            raise ConfigError(f"unknown document code {code!r} for {name}")
+            if not is_valid_code_format(code):
+                raise ConfigError(f"unknown document code {code!r} for {name}")
+            _say(
+                f"warning: document code {code!r} for {name} is not in the bundled catalog; "
+                "the portal will verify it",
+                error=True,
+            )
     return mapping
 
 

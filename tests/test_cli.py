@@ -192,3 +192,35 @@ def test_close_failure_does_not_leak_traceback(unsigned_pdf, monkeypatch, tmp_pa
     assert json.loads(captured.out)['ok']
     assert 'sensitive detail' not in captured.err
     assert 'journal' in captured.err
+
+
+def test_catalog_includes_recent_fta_coo_codes_and_searches_case_insensitively():
+    catalog = DocumentCatalog.load()
+    assert catalog.get("861019") is not None
+    assert catalog.get("861020") is not None
+    assert catalog.get("861021") is not None
+    assert any(item.code == "861CA2" for item in catalog.search("861ca"))
+
+
+def test_submit_dry_run_accepts_new_catalog_and_plausible_future_codes(real_signed_pdf, monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("ICEGATE_USERNAME", "test")
+    monkeypatch.setenv("ICEGATE_PASSWORD", "test")
+    assert cli.main([
+        "esanchit", "submit", str(real_signed_pdf), "--doc-type", "861019", "--dry-run",
+        "--state-dir", str(tmp_path / "state"), "--json",
+    ]) == 0
+    assert json.loads(capsys.readouterr().out)["files"][0]["document_code"] == "861019"
+
+    assert cli.main([
+        "esanchit", "submit", str(real_signed_pdf), "--doc-type", "861099", "--dry-run",
+        "--state-dir", str(tmp_path / "state"), "--json",
+    ]) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["files"][0]["document_code"] == "861099"
+    assert "not in the bundled catalog" in captured.err
+
+    assert cli.main([
+        "esanchit", "submit", str(real_signed_pdf), "--doc-type", "ZZZ", "--dry-run",
+        "--state-dir", str(tmp_path / "state"),
+    ]) == 1
+    assert "unknown document code" in capsys.readouterr().err

@@ -4,6 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from importlib import resources
+import re
+
+_CODE_RE = re.compile(r"[A-Za-z0-9]{5,6}")
+
+
+def is_valid_code_format(code: str) -> bool:
+    """Return True if *code* has the 5-6 character alphanumeric ICEGATE code shape."""
+    return bool(_CODE_RE.fullmatch(code.strip()))
 
 
 @dataclass(frozen=True)
@@ -37,7 +45,7 @@ class DocumentCatalog:
         return cls(entries)
 
     def get(self, code: str) -> DocType | None:
-        return self._by_code.get(code)
+        return self._by_code.get(code.strip().upper())
 
     def search(self, term: str, limit: int = 20) -> list[DocType]:
         needle = term.strip().lower()
@@ -46,4 +54,4 @@ class DocumentCatalog:
         exact = [e for e in self.entries if e.code.lower() == needle]
         if exact:
             return exact
-        return [e for e in self.entries if needle in e.name.lower() or needle in e.code][:limit]
+        return [e for e in self.entries if needle in e.name.lower() or needle in e.code.lower()][:limit]

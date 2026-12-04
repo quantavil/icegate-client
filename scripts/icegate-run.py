@@ -151,7 +151,9 @@ def candidates(stem: str, known: dict[str, str]) -> tuple[list[str], bool]:
         if len(entry) >= 2 and entry <= set(name_words):
             phrase |= entry
     if phrase:
-        best = pick(phrase | {w for w in name_words if len(w) >= 3 and w in vocabulary})
+        extras = {w for w in name_words if len(w) >= 3 and w in vocabulary} - phrase
+        compatible = {w for w in extras if pick(phrase | {w})}
+        best = pick(phrase | compatible)
         return (best, len(best) == 1) if best else (pick(phrase), False)
     first = name_words[0] if name_words else ""  # an expanded abbreviation never leads
     if len(first) < 3:
@@ -161,6 +163,11 @@ def candidates(stem: str, known: dict[str, str]) -> tuple[list[str], bool]:
 
 
 DEFAULT_CODE = "331000"  # commercial invoice including packing list: the code for a file whose name says nothing
+_CODE_SHAPE = re.compile(r"[A-Za-z0-9]{5,6}")
+
+
+def _is_usable_code(code: str, known: dict[str, str]) -> bool:
+    return code in known or bool(_CODE_SHAPE.fullmatch(code))
 
 
 def assign_codes(items: list[Item], ui: Prompts | None, known: dict[str, str], overrides: dict[str, str] | None = None) -> None:
@@ -176,7 +183,8 @@ def assign_codes(items: list[Item], ui: Prompts | None, known: dict[str, str], o
             or overrides.get(item.label)
         )
         if code_override:
-            if code_override not in known:
+            code_override = code_override.strip().upper()
+            if not _is_usable_code(code_override, known):
                 raise Stop(f"{item.signed.name}: unknown document code {code_override!r}")
             item.code = code_override
             continue
@@ -190,10 +198,12 @@ def assign_codes(items: list[Item], ui: Prompts | None, known: dict[str, str], o
             continue
         key = tuple(options)
         default = options[0] if sure else previous.get(key) or (options[0] if options else fallback)
-        code = ui.choose_code(item.signed.name, options, known, default)
-        if code not in known:
+        code = ui.choose_code(item.signed.name, options, known, default).strip().upper()
+        if not _is_usable_code(code, known):
             raise Stop(f"{item.signed.name}: unknown or missing document code {code!r}")
-        item.code = previous[key] = code
+        item.code = code
+        if code in known:
+            previous[key] = code
 
 
 class Prompts:
@@ -217,8 +227,13 @@ class Prompts:
     def choose_code(self, name: str, options: list[str], known: dict[str, str], default: str | None) -> str:
         rest = [c for c in known if c not in options]
         choices = [self.q.Choice(f"{'* ' if c in options else '  '}{c}  {known[c]}", value=c) for c in [*options, *rest]]
-        return self._answer(self.q.select(f"{name}: document type (type to search)", choices=choices,
-                                          default=default, use_search_filter=True, use_jk_keys=False))
+        choices.append(self.q.Choice("  Other (enter code manually)", value="__OTHER__"))
+        picked = self._answer(self.q.select(f"{name}: document type (type to search)", choices=choices,
+                                            default=default if default in known else None,
+                                            use_search_filter=True, use_jk_keys=False))
+        if picked == "__OTHER__":
+            return self._answer(self.q.text(f"{name}: enter eSANCHIT document code (e.g. 861019)")).strip().upper()
+        return picked
 
     def confirm(self, text: str) -> bool:
         return self._answer(self.q.confirm(text, default=False))
@@ -727,10 +742,11 @@ def esanchit_html(receipt: dict, names: dict[str, str]) -> str:
     codes = {str(f.get("name")).casefold(): f.get("code") for f in receipt.get("files", [])}
     rows = []
     for row in receipt.get("rows", []):
-        code = str(codes.get(str(row.get("file")).casefold()) or "")
-        if code not in names or not row.get("drn") or not row.get("irn"):
+        code = str(codes.get(str(row.get("file")).casefold()) or "").strip().upper()
+        if not _is_usable_code(code, names) or not row.get("drn") or not row.get("irn"):
             raise Stop(f"receipt row for {row.get('file')!r} is incomplete or has an unknown document code")
-        rows.append([row["file"], row["drn"], row["irn"], f"{code}-{names[code]}"])
+        label = f"{code}-{names[code]}" if code in names else code
+        rows.append([row["file"], row["drn"], row["irn"], label])
     if not rows or len(rows) != len(codes):
         raise Stop("receipt rows do not match its files")
     return page("Find below the IRN and DRN details:", [table(["File Name", "DRN", "IRN", "Document Type"], rows)])
@@ -1443,12 +1459,12 @@ def run_folder(folder: Path, *, run: Runner, say: Callable[[str], None],
     known = catalog()
     overrides: dict[str, str] = {}
     if doc_type:
-        overrides.update({i.signed.name: doc_type for i in pdfs})
+        overrides.update({i.signed.name: doc_type.strip().upper() for i in pdfs})
     for pair in doc_type_map or []:
         if "=" not in pair:
             raise Stop(f"--doc-type-map expects FILE=CODE, got {pair!r}")
         name, code = pair.split("=", 1)
-        name, code = name.strip(), code.strip()
+        name, code = name.strip(), code.strip().upper()
         matched = False
         for item in pdfs:
             if name in (item.signed.name, item.original.name if item.original else "", item.label):
@@ -1474,10 +1490,10 @@ def run_folder(folder: Path, *, run: Runner, say: Callable[[str], None],
         raise Stop("not a terminal: pass --yes to upload without a prompt")
     assign_codes(pdfs, ui, known, overrides)
     if ui is not None and pdfs:
-        ui.summary([(i.signed.name, i.code, known[i.code]) for i in pdfs])
+        ui.summary([(i.signed.name, i.code, known.get(i.code, "(not in bundled catalog)")) for i in pdfs])
     else:
         for item in pdfs:
-            say(f"eSANCHIT  {item.signed.name}  ->  {item.code}  {known[item.code]}")
+            say(f"eSANCHIT  {item.signed.name}  ->  {item.code}  {known.get(item.code, '(not in bundled catalog)')}")
     for item in filings:
         say(f"filing    {item.signed.name}")
 
