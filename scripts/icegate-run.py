@@ -1083,8 +1083,8 @@ def error_html(failed: list[Verdict]) -> str:
 def write_drafts(verdicts: list[Verdict]) -> None:
     """Write the draft tables a lookup makes possible; an existing draft is never overwritten.
 
-    A kind's number table is written once every job of that kind in the run has its number, and an error
-    table for the failed ones (rewritten when the errors change).
+    A kind's number table is written once every job of that kind in the run has its number or was rejected
+    (rejected ones are left out of it), and an error table for the failed ones (rewritten when the errors change).
     """
     groups: dict[tuple[Path, str], list[Verdict]] = {}
     for verdict in verdicts:
@@ -1094,11 +1094,15 @@ def write_drafts(verdicts: list[Verdict]) -> None:
         path = archive / f"draft-{kind.lower()}.html"
         found = [v for v in group if v.status == "found"]
         try:
-            if path.exists():
+            if path.exists():  # one written without a then rejected job must not pass as its table
+                listed = set(re.findall(r"<tr><td>([^<]*)</td>", path.read_text(encoding="utf-8")))
                 for v in found:
-                    v.draft, v.note = path, "draft already exists; left as it is"
-            elif found and len(found) == len(group):
-                path.write_text((be_html if kind == "BE" else sb_html)([v.rows[0] for v in group]), encoding="utf-8")
+                    if not listed or html.escape(str(v.rows[0].get("jobNumber", ""))) in listed:
+                        v.draft, v.note = path, "draft already exists; left as it is"
+                    else:
+                        v.note = f"{path.name} does not list this job; delete it and look up again"
+            elif found and all(v.status in ("found", "failed") for v in group):
+                path.write_text((be_html if kind == "BE" else sb_html)([v.rows[0] for v in found]), encoding="utf-8")
                 for v in found:
                     v.draft = path
             else:

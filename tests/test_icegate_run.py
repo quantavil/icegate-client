@@ -1378,6 +1378,24 @@ def test_lookup_partial_run_writes_no_table_and_says_so(tmp_path):
     assert "no number yet" in next(r for r in out if r["job"] == "893")["note"]
 
 
+def test_lookup_writes_the_table_of_the_accepted_jobs_when_the_others_were_rejected(tmp_path):
+    archive = archived(tmp_path, "893.sb", "894.sb")
+    other = archive / "894_Signed.sb"
+    other.write_text(other.read_text().replace("\x1d893\x1d", "\x1d894\x1d"), newline="")
+    rejected = {"outcome": "failed", "doc": "SB", "job": "894", "date": None, "location": None, "created": CREATED,
+                "detail": "field validation failed", "problem": "failed", "message": "Field validation failed",
+                "errors": ["bad field"]}
+    _, out, _ = looked_up([archive], FakeRun(tmp_path, rows=[SB_ROW], before=[rejected]))
+    assert {r["job"]: r["status"] for r in out} == {"893": "found", "894": "failed"}
+    table = (archive / "draft-sb.html").read_text()
+    assert "8176055" in table and "894" not in table
+    assert (archive / "draft-error.html").exists()
+    both = [SB_ROW, {**SB_ROW, "jobNumber": "894", "docNumber": "9999999"}]  # 894 was filed again by hand
+    _, out, _ = looked_up([archive], FakeRun(tmp_path, rows=both))
+    by_job = {r["job"]: r for r in out}
+    assert by_job["893"]["draft"] and not by_job["894"]["draft"] and "does not list" in by_job["894"]["note"]
+
+
 def test_lookup_flags_a_file_it_cannot_read_and_still_exits_zero(tmp_path):
     archive = archived(tmp_path, "893.sb")
     (archive / "893_Signed.sb").write_text("garbage")

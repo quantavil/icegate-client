@@ -241,7 +241,7 @@ Replace `FILE_PATH` with the path to your folder containing the files. The folde
    `{"run", "file", "kind": "sb"|"be", "location", "job", "status", "number", "date", "draft", "note",
    "notice": {"message", "date"} | null, "errors": [...], "refiled": bool}`. `status` is `found`
    (number registered; `number` and `date` filled; the run's `draft-sb.html`/`draft-be.html` is written once
-   every job of that kind in the run is found and never overwritten), `pending` (nothing yet), `multiple`
+   every job of that kind in the run is found or rejected, without the rejected ones, and never overwritten), `pending` (nothing yet), `multiple`
    (more than one matching record), `not_filed` (ICEGATE's newest notice says it did not take the file:
    filing again is the fix), `not_received` (Job Status lists no row for this location and job received after the
    upload time in `.uploaded.json`, and the upload is over 1 minute old (after a refile it is counted from the refile and is 5 minutes):
