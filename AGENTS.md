@@ -284,13 +284,14 @@ and receipt path; a filing 202 is not final, the filing-status email decides.
   date-range search per kind plus the notices; `match_rows` filters locally) every 60 s up to `--wait`; `--wait 0`
   makes no check after the upload. Whatever `--wait` is, it first takes one notices baseline before sending and
   stores `baseline: {"seen": N}` (or `null` if unreadable; the upload still goes ahead) per file in `.uploaded.json`;
-  `--lookup` and `--refile` count only notices past it, and `--refile` refuses a run with no baseline. A not-filed or failed notice ends that job's wait. `icerun --lookup RUN_DIR...`
+  `--lookup` and `--refile` count only notices past it. With no baseline `--refile` refuses `not_filed`, but still
+  takes `not_received` (no notice at all) for an upload under 24 hours old. A not-filed or failed notice ends that job's wait. `icerun --lookup RUN_DIR...`
   does the same for finished runs in one login and prints one JSON line per job (status `found`, `pending`,
   `multiple`, `not_filed`, `not_received`, `failed`, `unreadable`; `notice`, `errors`, `draft`); it never overwrites a draft and
   writes `draft-error.html` for failures. "Header validation failed" notices (duplicate uploads) are ignored.
   `not_received`: the same login also reads Job Status per location (`ecopy lookup --job-status KIND:LOC`); no row
-  for the job received at or after the upload time (`at` in `.uploaded.json`) and an upload over 5 minutes old; an
-  unreadable Job Status stays `pending`. `icerun --refile RUN_DIR --yes` re-uploads the archived signed
+  for the job received at or after the upload time (`at` in `.uploaded.json`) and an upload over 1 minute old; an
+  unreadable Job Status or unreadable notices stay `pending`. `icerun --refile RUN_DIR --yes` re-uploads the archived signed
   file (no signing) only when a job is `not_filed` or `not_received`, once per run: the `refile` record in
   `.uploaded.json` is written before the send and a second refile is refused. Never run `--refile` for the user
   unasked, and never read notifications as 'read'; no other resubmission exists.

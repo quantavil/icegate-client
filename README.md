@@ -244,8 +244,8 @@ Replace `FILE_PATH` with the path to your folder containing the files. The folde
    every job of that kind in the run is found and never overwritten), `pending` (nothing yet), `multiple`
    (more than one matching record), `not_filed` (ICEGATE's newest notice says it did not take the file:
    filing again is the fix), `not_received` (Job Status lists no row for this location and job received after the
-   upload time in `.uploaded.json`, and the upload is over 5 minutes old: ICEGATE never got the file; filing again
-   is the fix; if Job Status cannot be read the job stays `pending`), `failed` (errors in the file: `errors` has every line exactly as ICEGATE gives it,
+   upload time in `.uploaded.json`, and the upload is over 1 minute old: ICEGATE never got the file; filing again
+   is the fix; if Job Status or the notices cannot be read the job stays `pending`), `failed` (errors in the file: `errors` has every line exactly as ICEGATE gives it,
    and `draft-error.html` in the run folder lists Job No, file name and each error), or `unreadable` (location or job
    not readable from the file). "Header validation failed" notices are ignored (a duplicate upload gets one, and it says
    nothing about the first). A rejection counts only if its notice is newer than the upload (a later
@@ -255,8 +255,9 @@ Replace `FILE_PATH` with the path to your folder containing the files. The folde
    each SB/BE job and stores the count as `baseline` in `Done/<ts>/.uploaded.json`; `--lookup` and `--refile`
    then count only notices newer than that. If the notices could not be read, the upload still goes ahead and
    `baseline` is null: `--lookup` still reports the status with a "no baseline" note (judged by upload day
-   only), and `--refile` refuses ("no baseline ... check the notices by hand"). Runs made before this
-   existed have no baseline either.
+   only), and `--refile` refuses a `not_filed` job ("no baseline ... check the notices by hand"). A
+   `not_received` job has no notice to confuse, so it is refiled without a baseline if the upload is under
+   24 hours old. Runs made before this existed have no baseline either.
    `--refile` uploads the archived signed file again without signing, only when a job is `not_filed` or `not_received`, and at most once per run (recorded in `Done/<ts>/.uploaded.json` before sending, so
    a second try or a crash cannot repeat it). It needs `--yes`.
 

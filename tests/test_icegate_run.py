@@ -1290,7 +1290,7 @@ def test_lookup_not_received_when_job_status_has_nothing_since_the_upload(tmp_pa
 
 
 @pytest.mark.parametrize("minutes_old, rows", [
-    (2, {}),                                                         # too soon to say
+    (0, {}),                                                         # too soon to say
     (10, {"BE:INHDD6": [status_row("113", 8)]}),                     # received after the upload
     (10, {"BE:INHDD6": [status_row("11326", 8)]}),                   # year-suffixed jobNo in Job Status
     (10, {"BE:INHDD6": None}),                                       # Job Status unreadable: stay pending
@@ -1622,7 +1622,41 @@ def test_an_unreadable_baseline_still_uploads_and_stores_null_and_blocks_refile(
     fake = FakeRun(tmp_path, rows=[], before=[NOT_FILED])
     with pytest.raises(mod.Stop, match="no baseline"):
         refiled(archive, fake, yes=True)
-    assert fake.calls == []  # refused before logging in
+    assert uploads(fake) == []
+
+
+def test_never_received_is_refiled_even_without_a_baseline(tmp_path):
+    archive = archived(tmp_path, "113.be", fake=FakeRun(tmp_path, unreadable=1))
+    age_upload(archive, 10)
+    _, [row], _ = looked_up([archive], FakeRun(tmp_path, rows=[]))
+    assert row["status"] == "not_received" and "--refile" in row["note"]
+    fake = FakeRun(tmp_path, rows=[])
+    assert refiled(archive, fake, yes=True)[0] == 0 and len(uploads(fake)) == 2  # plan + confirm
+    assert ledger_entry(archive, "113_signed.be")["refile"]["seen"] == 0
+    _, [row], _ = looked_up([archive], FakeRun(tmp_path, rows=[]))
+    assert "no baseline" not in row["note"]
+    with pytest.raises(mod.Stop, match="already filed again"):
+        refiled(archive, FakeRun(tmp_path, rows=[]), yes=True)
+
+
+def test_never_received_without_a_baseline_is_not_refiled_after_a_day(tmp_path):
+    archive = archived(tmp_path, "113.be", fake=FakeRun(tmp_path, unreadable=1))
+    age_upload(archive, 25 * 60)
+    fake = FakeRun(tmp_path, rows=[])
+    with pytest.raises(mod.Stop, match="no baseline"):
+        refiled(archive, fake, yes=True)
+    assert uploads(fake) == []
+
+
+def test_unreadable_notices_never_prove_a_file_was_not_received(tmp_path):
+    archive = archived(tmp_path, "113.be")
+    age_upload(archive, 10)
+    _, [row], _ = looked_up([archive], FakeRun(tmp_path, rows=[], unreadable=1))
+    assert row["status"] == "pending" and "notices unreadable" in row["note"]
+    fake = FakeRun(tmp_path, rows=[], unreadable=1)
+    with pytest.raises(mod.Stop, match="nothing to file again"):
+        refiled(archive, fake, yes=True)
+    assert uploads(fake) == []
 
 
 def test_a_run_from_before_baselines_existed_cannot_be_refiled(tmp_path):

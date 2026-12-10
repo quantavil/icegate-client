@@ -807,7 +807,8 @@ def copy_html(text: str) -> bool:
 POLL_SECONDS = 60  # each round is one client login (three requests); keep it gentle
 RUN_NAME = re.compile(r"\d{8}-\d{6}-\d{6}")
 PROBLEMS = ("not_filed", "failed")
-NOT_RECEIVED_AFTER = timedelta(minutes=5)  # ICEGATE shows a file in Job Status within moments; later means it never came
+NOT_RECEIVED_AFTER = timedelta(minutes=1)  # ICEGATE shows a file in Job Status within moments; later means it never came
+BLIND_REFILE_WITHIN = timedelta(hours=24)  # without a baseline, only a "never received" this fresh may be refiled
 IST = ZoneInfo("Asia/Kolkata")
 
 
@@ -980,6 +981,14 @@ def received(rows: object, job: Job) -> bool | None:
     return False
 
 
+def may_refile(job: Job, status: str, now: datetime) -> bool:
+    """May this job be filed again? "not filed" rests on a notice, so it needs the baseline to prove the notice
+    is new. "never received" means no notice at all, so a recent upload needs none."""
+    if status == "not_filed":
+        return job.baselined
+    return status == "not_received" and (job.baselined or bool(job.uploaded and now - job.uploaded < BLIND_REFILE_WITHIN))
+
+
 def judge(jobs: list[Job], data: dict, now: datetime | None = None) -> list[Verdict]:
     try:
         today = date.fromisoformat(str(data.get("today")))
@@ -1005,12 +1014,12 @@ def judge(jobs: list[Job], data: dict, now: datetime | None = None) -> list[Verd
                                                                  if job.baselined else "")))
         elif event and event.get("problem") == "failed":
             out.append(Verdict(job, "failed", [], event, note="ICEGATE rejected the file with errors; fix it"))
-        elif (not event
+        elif (events is not None and not event  # unreadable notices prove nothing: stay pending
               and received(job_status.get(f"{job.kind}:{job.location.upper()}"), job) is False
               and now - job.uploaded >= NOT_RECEIVED_AFTER):
             out.append(Verdict(job, "not_received", [], event,
                                note="ICEGATE never received the file" + (f"; file it again: icerun --refile {job.label} --yes"
-                                                                       if job.baselined else "")))
+                                                                       if may_refile(job, "not_received", now) else "")))
         else:
             out.append(Verdict(job, "pending", [], event, note=(
                 "accepted for processing; the number is not registered yet" if event else "no number or notice yet") + unread))
@@ -1163,7 +1172,7 @@ def run_jobs(archive: Path, label: str) -> tuple[list[Job], list[dict]]:
         stored = stored if isinstance(stored, int) and not isinstance(stored, bool) else None
         seen = refile.get("seen") if isinstance(refile, dict) and isinstance(refile.get("seen"), int) else stored
         jobs.append(Job(kind, location, job[0], job[1], since, archive, path.name, label, seen, bool(refile),
-                        baselined=stored is not None, uploaded=_uploaded_at(entry), control=sb_control(path)))
+                        baselined=seen is not None, uploaded=_uploaded_at(entry), control=sb_control(path)))
     return jobs, bad
 
 
@@ -1273,15 +1282,18 @@ def refile(archive: Path, *, run: Runner, say: Callable[[str], None], yes: bool 
     if (again := [j.name for j in jobs if j.refiled]):
         raise Stop(f"this run was already filed again ({', '.join(again)}); a second refile is refused. "
                    "Check the portal and your mail")
-    if (blind := [j.name for j in jobs if not j.baselined]):
-        raise Stop(f"no baseline for {', '.join(blind)}: the notices before the upload were not recorded, so a "
-                   "rejection cannot be told from an older one; check the notices by hand. Nothing was filed")
     data = fetch(run, jobs)
     verdicts = judge(jobs, data)
     for v in verdicts:
         say(f"{v.job.kind} job {v.job.number}: {v.status}")
-    targets = [v for v in verdicts if v.status in ("not_filed", "not_received")]
+    now = datetime.now(IST)
+    lost = [v for v in verdicts if v.status in ("not_filed", "not_received")]
+    targets = [v for v in lost if may_refile(v.job, v.status, now)]
     if not targets:
+        if lost:
+            raise Stop(f"no baseline for {', '.join(v.job.name for v in lost)}: the notices before the upload were not "
+                       "recorded, so a rejection cannot be told from an older one (or the upload is over a day old); "
+                       "check the notices by hand. Nothing was filed")
         raise Stop("nothing to file again: ICEGATE did not report any job as not filed or not received"
                    + (f" (notices unreadable: {data['events_error']})" if data.get("events") is None else ""))
     items = [Item(archive / v.job.name) for v in targets]
