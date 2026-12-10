@@ -808,6 +808,7 @@ POLL_SECONDS = 60  # each round is one client login (three requests); keep it ge
 RUN_NAME = re.compile(r"\d{8}-\d{6}-\d{6}")
 PROBLEMS = ("not_filed", "failed")
 NOT_RECEIVED_AFTER = timedelta(minutes=1)  # ICEGATE shows a file in Job Status within moments; later means it never came
+NOT_RECEIVED_AFTER_REFILE = timedelta(minutes=5)  # nothing is uploaded after this, only an alert: no hurry
 BLIND_REFILE_WITHIN = timedelta(hours=24)  # without a baseline, only a "never received" this fresh may be refiled
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -1016,10 +1017,10 @@ def judge(jobs: list[Job], data: dict, now: datetime | None = None) -> list[Verd
             out.append(Verdict(job, "failed", [], event, note="ICEGATE rejected the file with errors; fix it"))
         elif (events is not None and not event  # unreadable notices prove nothing: stay pending
               and received(job_status.get(f"{job.kind}:{job.location.upper()}"), job) is False
-              and now - job.uploaded >= NOT_RECEIVED_AFTER):
+              and now - job.uploaded >= (NOT_RECEIVED_AFTER_REFILE if job.refiled else NOT_RECEIVED_AFTER)):
             out.append(Verdict(job, "not_received", [], event,
                                note="ICEGATE never received the file" + (f"; file it again: icerun --refile {job.label} --yes"
-                                                                       if may_refile(job, "not_received", now) else "")))
+                                                                       if not job.refiled and may_refile(job, "not_received", now) else "")))
         else:
             out.append(Verdict(job, "pending", [], event, note=(
                 "accepted for processing; the number is not registered yet" if event else "no number or notice yet") + unread))
@@ -1172,7 +1173,7 @@ def run_jobs(archive: Path, label: str) -> tuple[list[Job], list[dict]]:
         stored = stored if isinstance(stored, int) and not isinstance(stored, bool) else None
         seen = refile.get("seen") if isinstance(refile, dict) and isinstance(refile.get("seen"), int) else stored
         jobs.append(Job(kind, location, job[0], job[1], since, archive, path.name, label, seen, bool(refile),
-                        baselined=seen is not None, uploaded=_uploaded_at(entry), control=sb_control(path)))
+                        baselined=seen is not None, uploaded=_uploaded_at(refile if isinstance(refile, dict) else entry), control=sb_control(path)))
     return jobs, bad
 
 

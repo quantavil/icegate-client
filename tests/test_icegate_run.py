@@ -1639,6 +1639,23 @@ def test_never_received_is_refiled_even_without_a_baseline(tmp_path):
         refiled(archive, FakeRun(tmp_path, rows=[]), yes=True)
 
 
+def test_the_wait_after_a_refile_counts_from_the_refile_and_is_longer(tmp_path):
+    archive = archived(tmp_path, "113.be")
+    age_upload(archive, 10)
+    assert refiled(archive, FakeRun(tmp_path, rows=[], job_status={}), yes=True)[0] == 0
+    _, [row], _ = looked_up([archive], FakeRun(tmp_path, rows=[], job_status={}))
+    assert row["status"] == "pending"  # the first upload is 10 minutes old, the refile is not
+    path = archive / ".uploaded.json"
+    data = json.loads(path.read_text())
+    data["113_signed.be"]["refile"]["at"] = (datetime.now(mod.IST) - timedelta(minutes=6)).isoformat(timespec="seconds")
+    path.write_text(json.dumps(data))
+    before_the_refile = {"BE:INHDD6": [status_row("113", 8)]}  # does not show that the refile arrived
+    _, [row], _ = looked_up([archive], FakeRun(tmp_path, rows=[], job_status=before_the_refile))
+    assert row["status"] == "not_received" and "--refile" not in row["note"] and row["refiled"] is True
+    _, [row], _ = looked_up([archive], FakeRun(tmp_path, rows=[], job_status={"BE:INHDD6": [status_row("113", 5)]}))
+    assert row["status"] == "pending"
+
+
 def test_never_received_without_a_baseline_is_not_refiled_after_a_day(tmp_path):
     archive = archived(tmp_path, "113.be", fake=FakeRun(tmp_path, unreadable=1))
     age_upload(archive, 25 * 60)

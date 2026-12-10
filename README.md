@@ -244,7 +244,8 @@ Replace `FILE_PATH` with the path to your folder containing the files. The folde
    every job of that kind in the run is found and never overwritten), `pending` (nothing yet), `multiple`
    (more than one matching record), `not_filed` (ICEGATE's newest notice says it did not take the file:
    filing again is the fix), `not_received` (Job Status lists no row for this location and job received after the
-   upload time in `.uploaded.json`, and the upload is over 1 minute old: ICEGATE never got the file; filing again
+   upload time in `.uploaded.json`, and the upload is over 1 minute old (after a refile it is counted from the refile and is 5 minutes):
+   ICEGATE never got the file; filing again
    is the fix; if Job Status or the notices cannot be read the job stays `pending`), `failed` (errors in the file: `errors` has every line exactly as ICEGATE gives it,
    and `draft-error.html` in the run folder lists Job No, file name and each error), or `unreadable` (location or job
    not readable from the file). "Header validation failed" notices are ignored (a duplicate upload gets one, and it says

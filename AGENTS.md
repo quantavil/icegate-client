@@ -290,7 +290,7 @@ and receipt path; a filing 202 is not final, the filing-status email decides.
   `multiple`, `not_filed`, `not_received`, `failed`, `unreadable`; `notice`, `errors`, `draft`); it never overwrites a draft and
   writes `draft-error.html` for failures. "Header validation failed" notices (duplicate uploads) are ignored.
   `not_received`: the same login also reads Job Status per location (`ecopy lookup --job-status KIND:LOC`); no row
-  for the job received at or after the upload time (`at` in `.uploaded.json`) and an upload over 1 minute old; an
+  for the job received at or after the upload time (`at` in `.uploaded.json`) and an upload over 1 minute old (after a refile: counted from the refile, 5 minutes); an
   unreadable Job Status or unreadable notices stay `pending`. `icerun --refile RUN_DIR --yes` re-uploads the archived signed
   file (no signing) only when a job is `not_filed` or `not_received`, once per run: the `refile` record in
   `.uploaded.json` is written before the send and a second refile is refused. Never run `--refile` for the user
