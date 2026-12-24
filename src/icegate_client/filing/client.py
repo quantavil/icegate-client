@@ -17,6 +17,7 @@ from pathlib import Path
 
 from filelock import FileLock, Timeout
 
+from ..shared import progress
 from ..shared.errors import DuplicateSubmit, IcegateError, SubmitBusy
 from ..shared.files import write_receipt
 from ..shared.journal import Journal, now_iso
@@ -147,11 +148,24 @@ class FilingService:
                         f"{item.name}: an attempt record already exists; reconcile before repeating"
                     )
             results: list[FilingReceipt] = []
-            for item in plan.files:
-                receipt = self._upload(item)
-                results.append(receipt)
-                if receipt.outcome is not FilingOutcome.ACCEPTED_FOR_PROCESSING:
-                    break
+            total = len(plan.files)
+            try:
+                for number, item in enumerate(plan.files, 1):
+                    progress.show("filing", "ICEGATE filing", f"Uploading {number} of {total}")
+                    receipt = self._upload(item)
+                    results.append(receipt)
+                    if receipt.outcome is not FilingOutcome.ACCEPTED_FOR_PROCESSING:
+                        break
+            except BaseException:
+                progress.show("filing", "ICEGATE filing stopped", "Check before retrying", state="error")
+                raise
+            accepted = sum(r.outcome is FilingOutcome.ACCEPTED_FOR_PROCESSING for r in results)
+            if accepted == total:
+                progress.show("filing", "ICEGATE filing uploaded",
+                              f"{accepted} of {total} accepted for processing", state="done")
+            else:
+                progress.show("filing", "ICEGATE filing needs checking",
+                              f"{accepted} of {total} accepted. Check before retrying", state="warning")
             return results
         finally:
             lock.release()

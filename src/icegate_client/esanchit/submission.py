@@ -27,6 +27,7 @@ from pathlib import Path
 
 from filelock import FileLock, Timeout
 
+from ..shared import progress
 from ..shared.errors import (
     DuplicateSubmit,
     SubmitAborted,
@@ -188,12 +189,24 @@ class SubmissionService:
         try:
             if receipt_path.exists() and not allow_duplicate:
                 raise DuplicateSubmit(f"a receipt for plan {plan.plan_id} already exists; refusing to submit again")
-            return self._submit_locked(
-                plan,
-                page=page,
-                dump_html=dump_html,
-                allow_duplicate=allow_duplicate,
-            )
+            total = len(plan.files)
+            progress.show("esanchit", "eSANCHIT", f"Uploading and submitting {total} document(s)")
+            try:
+                receipt = self._submit_locked(
+                    plan,
+                    page=page,
+                    dump_html=dump_html,
+                    allow_duplicate=allow_duplicate,
+                )
+            except BaseException:
+                progress.show("esanchit", "eSANCHIT stopped", "Check before retrying", state="error")
+                raise
+            if receipt.submitted:
+                progress.show("esanchit", "eSANCHIT submitted", f"{total} document(s)", state="done")
+            else:
+                progress.show("esanchit", "eSANCHIT needs checking",
+                              "Not confirmed. Check before retrying", state="warning")
+            return receipt
         finally:
             lock.release()
 

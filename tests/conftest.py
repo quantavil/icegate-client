@@ -13,6 +13,17 @@ def _isolate_default_credentials(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def status_calls(monkeypatch):
+    """Record upload status instead of sending it to the real desktop."""
+    calls = []
+    monkeypatch.setattr(
+        "icegate_client.shared.progress.show",
+        lambda activity, title, subtitle="", *, state="running": calls.append((activity, state, subtitle)),
+    )
+    return calls
+
+
+@pytest.fixture(autouse=True)
 def _clean_redactor():
     REDACTOR.forget_all()
     yield

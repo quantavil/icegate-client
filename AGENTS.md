@@ -61,6 +61,7 @@ hashes. Staging is ephemeral: the row lives in the current eSANCHIT
 | `src/icegate_client/esanchit/submission.py` | plan, challenge, lock, submit state machine, receipts |
 | `src/icegate_client/esanchit/pdf.py` | local preflight and pyHanko signature validation |
 | `src/icegate_client/shared/redact.py` | pattern and exact-value redaction |
+| `src/icegate_client/shared/progress.py` | optional upload status on the DMS dot; never raises; counts and states only, no file or client names |
 | `src/icegate_client/shared/files.py` | private diagnostic files and atomic receipt writes |
 | `src/icegate_client/shared/config.py` | env file and settings |
 | `src/icegate_client/shared/tls.py` | certifi plus the pinned eSANCHIT intermediate |
