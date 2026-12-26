@@ -36,6 +36,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -170,8 +171,66 @@ def _is_usable_code(code: str, known: dict[str, str]) -> bool:
     return code in known or bool(_CODE_SHAPE.fullmatch(code))
 
 
-def assign_codes(items: list[Item], ui: Prompts | None, known: dict[str, str], overrides: dict[str, str] | None = None) -> None:
-    """Every PDF gets a code. With a terminal the user picks per file, the guess pre-selected;
+# ---------------------------------------------------------------- what was filed before
+# {"words of a file name": {code: times filed}}, per machine. It only pre-selects a choice at a terminal.
+def history_path() -> Path:
+    return STATE / "code-history.json"
+
+
+def name_key(label: str) -> str:
+    """A file name's words, without digits, punctuation or the signed marker."""
+    return " ".join(w for w in re.findall(r"[a-z]+", label.casefold()) if w != "signed")
+
+
+def read_history() -> dict[str, dict[str, int]]:
+    """The history, empty when there is none. Raises OSError or ValueError if the file cannot be read."""
+    try:
+        data = json.loads(history_path().read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    if not isinstance(data, dict) or not all(
+            isinstance(codes, dict) and codes and all(isinstance(n, int) for n in codes.values())
+            for codes in data.values()):
+        raise ValueError("unexpected shape")
+    return data
+
+
+def history_code(label: str, history: dict[str, dict[str, int]]) -> str | None:
+    """The code this name was filed under most; else that of a word which nearly always meant one code."""
+    key = name_key(label)
+    if key in history:
+        return max(history[key], key=history[key].get)
+    best = []
+    for word in set(key.split()):
+        counts: Counter[str] = Counter()
+        for name, codes in history.items():
+            if word in name.split():
+                counts.update(codes)
+        if (total := counts.total()) >= 3:
+            code, times = counts.most_common(1)[0]
+            if times / total >= 0.8:
+                best.append((times / total, total, code))
+    return max(best)[2] if best else None
+
+
+def learn(filed: list[tuple[str, str]], say: Callable[[str], None]) -> None:
+    """Add submitted (label, code) pairs. Runs after an upload, so it warns and never raises."""
+    try:
+        history = read_history()
+        for label, code in filed:
+            if key := name_key(label):
+                codes = history.setdefault(key, {})
+                codes[code] = codes.get(code, 0) + 1
+        history_path().parent.mkdir(parents=True, exist_ok=True)
+        write_json_atomic(history_path(), history)
+    except (OSError, ValueError):
+        say(f"note: could not update {history_path()}; the upload itself is not affected")
+
+
+def assign_codes(items: list[Item], ui: Prompts | None, known: dict[str, str], overrides: dict[str, str] | None = None,
+                 history: dict[str, dict[str, int]] | None = None) -> None:
+    """Every PDF gets a code. With a terminal the user picks per file, the guess pre-selected
+    (what such a name was filed under before comes first);
     without one, only a code the catalogue pins to a single entry is used. When the name does not
     point to a code, DEFAULT_CODE is used (and pre-selected at a terminal)."""
     previous: dict[tuple[str, ...], str] = {}
@@ -198,6 +257,9 @@ def assign_codes(items: list[Item], ui: Prompts | None, known: dict[str, str], o
             continue
         key = tuple(options)
         default = options[0] if sure else previous.get(key) or (options[0] if options else fallback)
+        filed = history_code(item.label, history or {})
+        if filed in known:
+            default, options = filed, [filed, *(o for o in options if o != filed)]
         code = ui.choose_code(item.signed.name, options, known, default).strip().upper()
         if not _is_usable_code(code, known):
             raise Stop(f"{item.signed.name}: unknown or missing document code {code!r}")
@@ -1490,11 +1552,19 @@ def run_folder(folder: Path, *, run: Runner, say: Callable[[str], None],
         if not matched:
             raise Stop(f"--doc-type-map file not found: {name}")
 
+    try:
+        history = read_history()
+    except (OSError, ValueError):
+        say(f"note: cannot read {history_path()}; suggesting from the code list only")
+        history = {}
+
     if dry_run:
         for item in pdfs:
             code = overrides.get(item.signed.name)
             if code:
                 say(f"eSANCHIT  {item.signed.name}  ->  {code}  {known.get(code, '')}")
+            elif (filed := history_code(item.label, history)) in known:
+                say(f"eSANCHIT  {item.signed.name}  ->  you will choose (filed before as {filed}  {known[filed]})")
             else:
                 options, sure = candidates(item.label, known)
                 say(f"eSANCHIT  {item.signed.name}  ->  " + (f"{options[0]}  {known[options[0]]}" if sure
@@ -1505,7 +1575,7 @@ def run_folder(folder: Path, *, run: Runner, say: Callable[[str], None],
         return 0
     if ui is None and not yes:
         raise Stop("not a terminal: pass --yes to upload without a prompt")
-    assign_codes(pdfs, ui, known, overrides)
+    assign_codes(pdfs, ui, known, overrides, history)
     if ui is not None and pdfs:
         ui.summary([(i.signed.name, i.code, known.get(i.code, "(not in bundled catalog)")) for i in pdfs])
     else:
@@ -1601,6 +1671,8 @@ def run_folder(folder: Path, *, run: Runner, say: Callable[[str], None],
                            "delete that Done run only after checking, to allow another upload") from None
             finish(upload)
             if upload.group == "eSANCHIT":
+                # Unattended guesses nobody chose are not learned, or a wrong one would confirm itself.
+                learn([(i.label, i.code) for i in upload.items if ui is not None or i.signed.name in overrides], say)
                 draft("esanchit", esanchit_draft, upload.receipt or STATE / "receipts" / f"{upload.plan_id}.json", known)
                 if report is not None and "esanchit" in drafts:
                     report["runs"][-1]["draft"] = str(drafts["esanchit"])

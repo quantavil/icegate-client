@@ -298,7 +298,10 @@ and receipt path; a filing 202 is not final, the filing-status email decides.
   unasked, and never read notifications as 'read'; no other resubmission exists.
 - The script owns only: the prompts and tables (questionary and rich, declared in its own header, not
   client dependencies), choosing codes from `document_codes.txt` (the user picks per
-  file, the guess pre-selected; no terminal means only an unambiguous code), the reply
+  file, the guess pre-selected; no terminal means an unambiguous catalogue code or else 331000),
+  the code history (`<state-dir>/code-history.json`: file-name words to filed codes, per machine,
+  only pre-selects at a terminal, learns confirmed submits but never unattended guesses; seeded from
+  sent mail by `scripts/learn-codes.py`; it holds client names, never commit it), the reply
   draft and clipboard, and moving files into `Done/<timestamp>/`.
 
 ### Machine interface

@@ -2005,3 +2005,39 @@ def test_retire_run_refuses_anything_that_is_not_a_run_in_done(tmp_path, no_gio)
         mod.retire_run(folder, folder / "Done")
     with pytest.raises(mod.Stop, match="refusing"):
         mod.retire_run(folder / "Done", folder / "Done")
+
+
+def test_history_code_prefers_the_same_name_then_a_telling_word():
+    history = {"coo": {"861000": 4}, "coa": {"001000": 3}, "psic coa": {"856001": 2}, "drug": {"101DC1": 1, "9111DC": 1}}
+    assert mod.history_code("PSIC COA 77", history) == "856001"       # the same words, digits aside
+    assert mod.history_code("acme COO", history) == "861000"          # "coo" nearly always meant one code
+    assert mod.history_code("acme coa", history) is None              # "coa" meant two codes: 3 of 5 is too few
+    assert mod.history_code("acme drug", history) is None             # too little evidence
+    assert mod.history_code("123", history) is None
+
+
+def test_history_pre_selects_at_a_terminal_and_leaves_unattended_runs_alone(tmp_path):
+    item = mod.Item(tmp_path / "BL_Signed.pdf")
+    history = {"bl": {"705000": 3}}
+    ui = FakeUI("705000")
+    mod.assign_codes([item], ui, mod.catalog(), history=history)
+    assert ui.defaults == ["705000"]
+    mod.assign_codes([item], None, mod.catalog(), history=history)
+    assert item.code == mod.DEFAULT_CODE
+
+
+def test_a_submit_is_remembered_and_an_unchosen_guess_is_not(tmp_path):
+    chosen = make(tmp_path / "a", "BL 1.pdf")
+    assert go(chosen, tmp_path, FakeRun(tmp_path), ui=FakeUI("705000")) == 0
+    assert mod.read_history() == {"bl": {"705000": 1}}
+    guessed = make(tmp_path / "b", "Mystery.pdf")
+    assert go(guessed, tmp_path, FakeRun(tmp_path), ui=None, yes=True) == 0
+    assert mod.read_history() == {"bl": {"705000": 1}}
+
+
+def test_unreadable_history_does_not_stop_an_upload_and_is_kept(tmp_path):
+    mod.history_path().parent.mkdir(parents=True)
+    mod.history_path().write_text("not json")
+    said = []
+    assert go(make(tmp_path, "BL 1.pdf"), tmp_path, FakeRun(tmp_path), ui=FakeUI("705000"), said=said.append) == 0
+    assert any("cannot read" in s for s in said) and mod.history_path().read_text() == "not json"

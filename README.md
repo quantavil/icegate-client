@@ -330,11 +330,17 @@ own dependencies are unchanged. It does this, in order:
    if either changes, review and remove the stale signed copy before signing again.
 3. **Pick the document type per PDF.** A searchable list of every code in
    `document_codes.txt`, with the best guess from the file name pre-selected, so Enter
-   accepts it. The guess comes from the catalogue alone: a multi-word catalogue name
+   accepts it. What you filed before comes first: the code the same words (digits ignored)
+   were filed under most, else that of a word which meant one code at least 80% of the time
+   over three or more filings. This history is `<state-dir>/code-history.json`, kept per
+   machine; every submit adds the codes you chose or passed. Fill it once from your sent
+   IRN/DRN mails with `uv run python scripts/learn-codes.py` (needs a signed-in `gws`).
+   When the history says nothing, the guess comes from the catalogue: a multi-word catalogue name
    found whole in the file name, such as "commercial invoice", or "invoice" plus
    "packing list" meaning 331000. `INV` and `PL` are read as invoice and packing
    list, so `INV&PL 123` gets 331000; `INV` alone only suggests candidates.
-   Without a terminal it uses a code only when exactly one entry fits, otherwise stops.
+   Without a terminal the history is not used: it takes a code only when exactly one catalogue
+   entry fits, otherwise 331000.
 4. **Confirm.** It shows the selected files, PDF document types and validation summary,
    then asks once; `--yes` skips the question and is needed when not on a
    terminal. It then passes the plan's challenge to the client's `--confirm`. An
@@ -371,6 +377,7 @@ stops after an upload, check the portal and mail before trying again.
 |---|---|---|
 | `scripts/sign-all.py` (holds the PIN; never commit it) | the token, the PIN, writing `name_Signed.ext` | talk to the portal |
 | `icegate` client | login, plan, challenge, upload, receipts, e-copy | sign, or read the PIN |
+| `scripts/learn-codes.py` | fill the code history from your sent mail (read-only) | upload anything |
 | `scripts/icegate-run.py` | the prompts, code guess, calling the signer and client, draft, `Done/` | touch the PIN or token, bypass a client gate |
 
 ## What the client checks before uploading
