@@ -274,3 +274,30 @@ def test_cache_still_reads_files_left_by_an_older_version(tmp_path):
     cache.directory.mkdir(parents=True)
     (cache.directory / cache._key("77")).write_text("OLD-USER")
     assert cache.user_id("77") == "OLD-USER"
+
+
+@pytest.mark.parametrize(("shown", "today", "expected"), [
+    ("28-12-2027", date(2026, 12, 28), "28-12-2026"),
+    ("27-12-2027", date(2026, 12, 28), "27-12-2026"),
+    ("26-12-2027", date(2026, 12, 28), "26-12-2027"),
+    ("28-12-2027", date(2027, 1, 5), "28-12-2026"),
+    ("28-12-2026", date(2026, 12, 28), "28-12-2026"),
+    ("-", date(2026, 12, 28), "-"),
+])
+def test_real_date_reverts_week_year_in_late_december(shown, today, expected):
+    from icegate_client.ecopy import real_date
+    assert real_date(shown, today) == expected
+
+
+def test_search_normalises_late_december_week_year_dates(monkeypatch):
+    from icegate_client import ecopy
+
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 28, 12, 0, tzinfo=tz)
+
+    monkeypatch.setattr(ecopy, "datetime", FixedDatetime)
+    rows = [{"docNumber": "1013050", "docDate": "28-12-2027", "jobDate": "28-12-2027", "location": "INMBD6"}]
+    got = ECopyClient(FakeSession(rows)).search_by_date("GATEPASS", date(2026, 12, 28), date(2026, 12, 28))
+    assert got[0]["docDate"] == "28-12-2026" and got[0]["jobDate"] == "28-12-2026"

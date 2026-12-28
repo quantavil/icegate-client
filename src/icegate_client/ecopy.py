@@ -6,9 +6,10 @@ import hashlib
 import json
 import os
 import tempfile
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from .shared.errors import IcegateError
 from .shared.session import IcegateSession
@@ -143,7 +144,31 @@ class ECopyClient:
             raise IcegateError("e-copy search returned invalid JSON") from None
         if not isinstance(records, list) or not all(isinstance(row, dict) for row in records):
             raise IcegateError("e-copy search returned an unexpected response")
+        today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+        for row in records:
+            for key in ("jobDate", "docDate"):
+                if row.get(key):
+                    row[key] = real_date(row[key], today)
         return records
+
+
+# TEMPORARY (December 2026): remove once ICEGATE stops returning 2027 for the last days of 2026.
+def real_date(value: object, today: date) -> object:
+    """ICEGATE writes the week-year for the days sharing a week (Sunday first) with 1 January:
+    28-12-2026 comes back as 28-12-2027. Such a future date is put back a year; anything else is unchanged."""
+    if not isinstance(value, str):
+        return value
+    try:
+        day = datetime.strptime(value.strip(), "%d-%m-%Y").date()
+    except ValueError:
+        return value
+    if day <= today or day.month != 12:
+        return value
+    new_year = date(day.year, 1, 1)
+    real = day.replace(year=day.year - 1)
+    if real < new_year - timedelta(days=(new_year.weekday() + 1) % 7):
+        return value
+    return real.strftime("%d-%m-%Y")
 
 
 def _portal_date(value: date) -> str:
