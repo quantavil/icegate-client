@@ -2041,3 +2041,15 @@ def test_unreadable_history_does_not_stop_an_upload_and_is_kept(tmp_path):
     said = []
     assert go(make(tmp_path, "BL 1.pdf"), tmp_path, FakeRun(tmp_path), ui=FakeUI("705000"), said=said.append) == 0
     assert any("cannot read" in s for s in said) and mod.history_path().read_text() == "not json"
+
+
+@pytest.mark.parametrize(("shown", "today", "real"), [
+    ("28-12-2027", date(2026, 12, 28), "28-12-2026"),
+    ("27-12-2027", date(2026, 12, 28), "27-12-2026"),
+    ("26-12-2027", date(2026, 12, 28), "26-12-2027"),
+    ("28-12-2027", date(2027, 1, 5), "28-12-2026"),
+    ("28-12-2026", date(2026, 12, 28), "28-12-2026"),
+    ("-", date(2026, 12, 28), "-"),
+])
+def test_the_week_year_icegate_writes_in_late_december_is_put_back(shown, today, real):
+    assert mod.real_date(shown, today) == real

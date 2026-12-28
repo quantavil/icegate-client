@@ -1001,6 +1001,20 @@ def _show_date(value: object) -> str:
         return str(value)
 
 
+# TEMPORARY (December 2026): remove once ICEGATE stops returning 2027 for the last days of 2026.
+def real_date(value: object, today: date) -> object:
+    """ICEGATE writes the week-year for the days sharing a week (Sunday first) with 1 January: 28-12-2026
+    comes back as 28-12-2027. Such a future date is put back a year; anything else is returned as it is."""
+    day = _portal_day(value)
+    if day is None or day <= today or day.month != 12:
+        return value
+    new_year = date(day.year, 1, 1)
+    real = day.replace(year=day.year - 1)
+    if real < new_year - timedelta(days=(new_year.weekday() + 1) % 7):
+        return value
+    return real.strftime("%d-%m-%Y")
+
+
 def fetch(run: Runner, jobs: list[Job], *, events: bool = True) -> dict:
     """One client call, one login: a date-range search per kind plus the filing notices."""
     windows: dict[str, date] = {}
@@ -1021,6 +1035,11 @@ def fetch(run: Runner, jobs: list[Job], *, events: bool = True) -> dict:
         raise Stop("portal lookup returned invalid JSON") from None
     if not isinstance(data, dict) or not isinstance(data.get("ecopy"), dict):
         raise Stop("portal lookup returned an unexpected response")
+    today = datetime.now(IST).date()
+    for rows in data["ecopy"].values():
+        for row in rows if isinstance(rows, list) else []:
+            if isinstance(row, dict):
+                row.update({key: real_date(row[key], today) for key in ("jobDate", "docDate") if row.get(key)})
     return data
 
 
