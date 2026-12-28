@@ -199,7 +199,9 @@ def test_lookup_logs_in_once_and_returns_every_kind_with_the_events(tmp_path, mo
     monkeypatch.setattr(cli.Context, "authenticate", lambda ctx: logins.append(1))
     monkeypatch.setattr(ECopyClient, "search_by_date",
                         lambda self, kind, start, end: searches.append((kind, start, end)) or [{"kind": kind, "irn": "9", "userId": "U"}])
-    note = {"createdDate": "27.11.2026", "message": '"Your shipping bill filing with job no. 7 dated 26112026 has been rejected.'}
+    today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    note = {"createdDate": today.strftime("%d.%m.%Y"),
+            "message": f'"Your shipping bill filing with job no. 7 dated {(today - timedelta(days=1)).strftime("%d%m%Y")} has been rejected.'}
     monkeypatch.setattr(cli.NotificationClient, "list", lambda self, kind="E": [note])
     assert cli.main(["ecopy", "lookup", "--window", "SB=2026-11-20", "--window", "BE=2026-11-18", "--window", "SB=2026-11-22",
                      "--events", "--state-dir", str(tmp_path)]) == 0
