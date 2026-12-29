@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 target = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent).expanduser().resolve()
@@ -62,11 +63,6 @@ except ImportError:  # run again inside the icegate-sign environment
     sys.exit(done.returncode)
 sys.argv = [here, str(target)]
 
-import subprocess
-import sys
-import tempfile
-import os
-from pathlib import Path
 from icegate_sign.cli import output_path
 
 folder = Path(sys.argv[1])
@@ -92,7 +88,7 @@ if files:
         signer, env = [sys.executable, '-m', 'icegate_sign.cli', 'sign'], dict(os.environ)
         rsign = Path('~/.local/bin/rsign').expanduser()
         config = Path(env.get('XDG_CONFIG_HOME') or '~/.config').expanduser() / 'rsign' / 'host'
-        if os.name != 'nt' and rsign.is_file() and config.is_file():
+        if os.name != 'nt' and os.access(rsign, os.X_OK) and config.is_file():
             signer = [str(rsign)]
             env['RSIGN_SIGNER'] = str(Path(sys.executable).with_name('icegate-sign'))  # local signing stays in this environment
         result = subprocess.run([*signer, '--pin-stdin', '-o', temp_dir, '--', *(str(p) for p in files)], input='12345678\n', text=True, env=env)
